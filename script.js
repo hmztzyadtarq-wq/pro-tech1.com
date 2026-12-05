@@ -324,7 +324,7 @@ function renderCart() {
   $('cartTotalPrice').textContent = money(total);
   $('cartTotalPrice').parentElement.style.display = SHOW_PRICES ? '' : 'none';
 }
-function openCartModal() { renderCart(); renderPaymentOptions(); $('cartModal').classList.add('open'); }
+function openCartModal() { renderCart(); renderPaymentOptions(); if ($('paymentMethodBox')) $('paymentMethodBox').style.display = SHOW_PRICES ? '' : 'none'; $('cartModal').classList.add('open'); }
 function closeCartModal() { $('cartModal').classList.remove('open'); }
 
 /* ---------- طرق الدفع ---------- */
@@ -423,9 +423,9 @@ function checkoutToWhatsApp() {
 
   let total = 0;
   const itemsList = [];
-  let message = 'طلب شراء جديد من موقع ProTech%0A%0A';
+  let message = (SHOW_PRICES ? 'طلب شراء جديد من موقع ProTech' : 'استفسار عن أسعار من موقع ProTech') + '%0A%0A';
   message += `اسم العميل: ${encodeURIComponent(customerName)}%0Aرقم التليفون: ${encodeURIComponent(customerPhone)}%0A`;
-  message += `طريقة الدفع: ${encodeURIComponent(paymentLabel)}%0A`;
+  if (SHOW_PRICES) message += `طريقة الدفع: ${encodeURIComponent(paymentLabel)}%0A`;
   if (paymentRef) message += `رقم التحويل منه: ${encodeURIComponent(paymentRef)}%0A`;
   message += '%0A';
   cart.forEach((item) => {
@@ -599,20 +599,15 @@ function mediaThumb(item) {
 
 function itemCard(item) {
   const price = Number(item.price) || 0, liked = MY_LIKES.has(item.id);
-  const actions = price
-    ? `<div class="row">
-         <button class="btn-add-cart" onclick="event.stopPropagation(); addToCartById('${item.id}')"><i class="fa-solid fa-cart-plus"></i> أضف</button>
-         <button class="btn-like ${liked ? 'liked' : ''}" onclick="event.stopPropagation(); toggleLike('${item.id}')"><i class="fa-${liked ? 'solid' : 'regular'} fa-heart"></i> <span>${item.likes || 0}</span></button>
-       </div>
-       <button class="btn-buy-now" onclick="event.stopPropagation(); buyNowById('${item.id}')"><i class="fa-solid fa-bolt"></i> شراء الآن</button>`
-    : `<div class="row">
-         <button class="btn-add-cart" data-title="${esc(item.title || '')}" onclick="event.stopPropagation(); openQuoteModal(this.dataset.title)"><i class="fa-solid fa-file-invoice-dollar"></i> اطلب عرض سعر</button>
-         <button class="btn-like ${liked ? 'liked' : ''}" onclick="event.stopPropagation(); toggleLike('${item.id}')"><i class="fa-${liked ? 'solid' : 'regular'} fa-heart"></i> <span>${item.likes || 0}</span></button>
-       </div>`;
   return `<div class="ink-card" onclick="location.hash='#/product/${item.id}'">
     <div>${mediaThumb(item)}<h3>${esc(item.title || 'بدون عنوان')}</h3>
       ${SHOW_PRICES && price ? `<p class="price">${money(price)}</p>` : ''}</div>
-    <div class="card-actions">${actions}</div></div>`;
+    <div class="card-actions">
+      <button class="btn-add-cart" onclick="event.stopPropagation(); addToCartById('${item.id}')"><i class="fa-solid fa-cart-plus"></i> أضف للسلة</button>
+      <button class="btn-buy-now" data-title="${esc(item.title || '')}" onclick="event.stopPropagation(); openQuoteModal(this.dataset.title)"><i class="fa-solid fa-tag"></i> اسأل عن السعر</button>
+    </div>
+    <button class="btn-like ${liked ? 'liked' : ''}" onclick="event.stopPropagation(); toggleLike('${item.id}')" aria-label="إعجاب"><i class="fa-${liked ? 'solid' : 'regular'} fa-heart"></i> <span>${item.likes || 0}</span></button>
+  </div>`;
 }
 
 function sortNewest(list) {
@@ -744,43 +739,87 @@ const GITHUB_OWNER = 'hmztzyadtarq-wq';
 const GITHUB_REPO = 'pro-tech1.com';
 const SPARE_PARTS_FOLDER = 'صورقطع-غيار';
 let PARTS_CACHE = null;
+let PARTS_LOADING = null;
 
-function renderStore(args) {
-  const bucket = ['inks', 'machines', 'parts'].includes(args[0]) ? args[0] : 'inks';
-  document.querySelectorAll('#view-store .store-tab').forEach((b) => b.classList.toggle('active', b.dataset.bucket === bucket));
-  $('storeTitle').textContent = { inks: 'المنتجات المتاحة', machines: 'الماكينات المعروضة للبيع', parts: 'قطع الغيار' }[bucket];
-  applyBanner('banner_inks', $('storeHero'), $('storeHeroTitle'), $('storeHeroDesc'));
+let STORE_Q = '';
+let STORE_TIMER = null;
+const normAr = (t) => String(t || '').toLowerCase()
+  .replace(/[\u064B-\u0652\u0640]/g, '')
+  .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
 
-  const grid = $('storeItems'), parts = $('partsContainer');
-  grid.classList.toggle('hidden', bucket === 'parts');
-  parts.classList.toggle('hidden', bucket !== 'parts');
-  if (bucket === 'parts') { $('storeMeta').textContent = ''; renderSpareParts(); return; }
-
-  if (!MEDIA.length) { grid.innerHTML = skeletons(4); return; }
-  const list = sortNewest(byCat(bucket === 'machines' ? 'متجر_مكن' : 'inks'));
-  $('storeMeta').textContent = `${list.length} منتج`;
-  grid.innerHTML = list.length ? list.map(itemCard).join('') : '<p class="empty-note">لا توجد منتجات في هذا القسم حاليًا.</p>';
+function onStoreSearch() {
+  clearTimeout(STORE_TIMER);
+  STORE_TIMER = setTimeout(() => {
+    STORE_Q = $('storeSearch').value.trim();
+    $('storeSearchClear').classList.toggle('hidden', !STORE_Q);
+    renderStore(parseHash().args);
+  }, 160);
+}
+function clearStoreSearch() {
+  $('storeSearch').value = ''; STORE_Q = '';
+  $('storeSearchClear').classList.add('hidden');
+  renderStore(parseHash().args);
+  $('storeSearch').focus();
 }
 
-async function renderSpareParts() {
-  const box = $('partsContainer');
-  const paint = (images) => {
-    box.innerHTML = images.length ? images.map((f) => {
-      const label = f.name.replace(/\.(jpe?g|png|webp|gif)$/i, '').replace(/[-_]+/g, ' ');
-      return `<div class="part-item" onclick="openLightbox('${esc(f.download_url)}')"><img src="${esc(f.download_url)}" alt="${esc(label)}" loading="lazy"><span>${esc(label)}</span></div>`;
-    }).join('') : '<p class="empty-note">لسه مفيش صور قطع غيار مرفوعة في المجلد.</p>';
-  };
-  if (PARTS_CACHE) { paint(PARTS_CACHE); return; }
-  box.innerHTML = '<p class="empty-note">جاري تحميل الصور...</p>';
-  try {
-    const res = await fetch(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encodeURIComponent(SPARE_PARTS_FOLDER)}`);
-    if (!res.ok) throw new Error('تعذر قراءة المجلد');
-    PARTS_CACHE = (await res.json()).filter((f) => f.type === 'file' && /\.(jpe?g|png|webp|gif)$/i.test(f.name));
-    paint(PARTS_CACHE);
-  } catch (err) {
-    box.innerHTML = '<p class="empty-note">تعذر تحميل صور قطع الغيار حاليًا.</p>';
-    console.error('renderSpareParts error:', err);
+function partCard(f) {
+  const label = f.name.replace(/\.(jpe?g|png|webp|gif)$/i, '').replace(/[-_]+/g, ' ');
+  return `<div class="ink-card part-card" onclick="openLightbox('${esc(f.download_url)}')">
+    <div><img src="${esc(f.download_url)}" alt="${esc(label)}" loading="lazy"><h3>${esc(label)}</h3></div>
+    <div class="card-actions">
+      <button class="btn-add-cart" data-title="${esc(label)}" onclick="event.stopPropagation(); addToCart(this.dataset.title, 0, 1)"><i class="fa-solid fa-cart-plus"></i> أضف للسلة</button>
+      <button class="btn-buy-now" data-title="${esc(label)}" onclick="event.stopPropagation(); openQuoteModal(this.dataset.title)"><i class="fa-solid fa-tag"></i> اسأل عن السعر</button>
+    </div>
+  </div>`;
+}
+
+function renderStore(args) {
+  const bucket = ['all', 'inks', 'machines', 'parts'].includes(args[0]) ? args[0] : 'all';
+  document.querySelectorAll('#view-store .store-tab').forEach((b) => b.classList.toggle('active', b.dataset.bucket === bucket));
+  const grid = $('storeItems');
+
+  const needParts = bucket === 'all' || bucket === 'parts';
+  if (needParts && PARTS_CACHE === null) loadParts().then(() => { if (parseHash().name === 'store') renderStore(parseHash().args); });
+  if (!MEDIA.length) { grid.innerHTML = skeletons(8); $('storeMeta').textContent = ''; return; }
+
+  const words = normAr(STORE_Q).split(/\s+/).filter(Boolean);
+  const hit = (text) => !words.length || words.every((w) => normAr(text).includes(w));
+  const itemHit = (it) => hit(`${it.title || ''} ${it.desc || ''} ${catLabel(it.category)}`);
+
+  const groups = [];
+  if (bucket === 'all' || bucket === 'inks')
+    groups.push({ title: 'الأحبار', key: 'inks', cards: sortNewest(byCat('inks')).filter(itemHit).map(itemCard) });
+  if (bucket === 'all' || bucket === 'machines')
+    groups.push({ title: 'المكن', key: 'machines', cards: sortNewest(byCat('متجر_مكن')).filter(itemHit).map(itemCard) });
+  if (needParts) {
+    if (PARTS_CACHE === null) groups.push({ title: 'قطع الغيار', key: 'parts', loading: true, cards: [] });
+    else groups.push({ title: 'قطع الغيار', key: 'parts', cards: PARTS_CACHE.filter((f) => hit(f.name)).map(partCard) });
   }
+
+  const total = groups.reduce((n, g) => n + g.cards.length, 0);
+  const titles = { all: 'كل المنتجات', inks: 'الأحبار', machines: 'الماكينات المعروضة للبيع', parts: 'قطع الغيار' };
+  $('storeTitle').textContent = STORE_Q ? `نتائج البحث عن «${STORE_Q}»` : titles[bucket];
+  $('storeMeta').textContent = `${total} منتج`;
+
+  const single = bucket !== 'all';
+  let html = '';
+  groups.forEach((g) => {
+    if (g.loading) { html += `<p class="empty-note">جاري تحميل قطع الغيار...</p>`; return; }
+    if (!g.cards.length) return;
+    if (!single) html += `<div class="store-group-title"><h3>${g.title}</h3><a href="#/store/${g.key}">عرض الكل (${g.cards.length}) <i class="fa-solid fa-arrow-left"></i></a></div>`;
+    html += g.cards.join('');
+  });
+  if (!html) html = `<p class="empty-note">${STORE_Q ? 'مفيش نتايج للبحث ده. جرّب كلمة تانية أو اطلب عرض سعر وهنساعدك.' : 'لا توجد منتجات في هذا القسم حاليًا.'}</p>`;
+  grid.innerHTML = html;
+}
+
+function loadParts() {
+  if (PARTS_LOADING) return PARTS_LOADING;
+  PARTS_LOADING = fetch(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encodeURIComponent(SPARE_PARTS_FOLDER)}`)
+    .then((res) => { if (!res.ok) throw new Error('تعذر قراءة المجلد'); return res.json(); })
+    .then((files) => { PARTS_CACHE = files.filter((f) => f.type === 'file' && /\.(jpe?g|png|webp|gif)$/i.test(f.name)); })
+    .catch((err) => { PARTS_CACHE = []; console.error('loadParts error:', err); });
+  return PARTS_LOADING;
 }
 
 /* =========================================================
@@ -812,12 +851,11 @@ function renderProduct(args) {
         <h1>${esc(item.title || 'بدون عنوان')}</h1>
         ${SHOW_PRICES && price ? `<div class="details-price">${money(price)}</div>` : ''}
         <p class="details-desc">${esc(item.desc || 'لا يوجد وصف حاليًا.')}</p>
-        ${price ? `<div class="qty-row"><span>الكمية</span>
-          <div class="qty-control"><button onclick="changeQty(1)">+</button><input type="text" id="qtyInput" data-id="${id}" value="${esc(qtyNow)}" readonly><button onclick="changeQty(-1)">−</button></div></div>` : ''}
+        <div class="qty-row"><span>الكمية</span>
+          <div class="qty-control"><button onclick="changeQty(1)">+</button><input type="text" id="qtyInput" data-id="${id}" value="${esc(qtyNow)}" readonly><button onclick="changeQty(-1)">−</button></div></div>
         <div class="details-actions">
-          ${price ? `<button class="btn btn-primary" onclick="buyNowById('${id}', currentQty())"><i class="fa-solid fa-bolt"></i> اشتري الآن</button>
-          <button class="btn btn-outline-dark" onclick="addToCartById('${id}', currentQty())"><i class="fa-solid fa-cart-plus"></i> أضف للسلة</button>` : ''}
-          <button class="btn ${price ? 'btn-outline-dark' : 'btn-primary'}" data-title="${esc(item.title || '')}" onclick="openQuoteModal(this.dataset.title)"><i class="fa-solid fa-file-invoice-dollar"></i> اطلب عرض سعر</button>
+          <button class="btn btn-primary" onclick="addToCartById('${id}', currentQty())"><i class="fa-solid fa-cart-plus"></i> أضف للسلة</button>
+          <button class="btn btn-outline-dark" data-title="${esc(item.title || '')}" onclick="openQuoteModal(this.dataset.title)"><i class="fa-solid fa-tag"></i> اسأل عن السعر</button>
           <a href="https://wa.me/${WHATSAPP_ADMIN}?text=${encodeURIComponent('عايز أسأل عن: ' + (item.title || ''))}" target="_blank" class="btn btn-outline-dark"><i class="fa-brands fa-whatsapp"></i> واتساب</a>
         </div>
       </div>
