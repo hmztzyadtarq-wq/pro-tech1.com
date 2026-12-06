@@ -1094,7 +1094,7 @@ header.scrolled{ box-shadow:0 4px 18px -10px rgba(0,0,0,.25); }
 /* بطاقات التصنيفات (المكن): نفس الترتيب، شكل أهدى */
 .cat-card, .cat-card:nth-child(n){ border:1px solid var(--line); border-top:1px solid var(--line); border-radius:12px; box-shadow:none; }
 .cat-card:hover{ border-color:var(--cyan); box-shadow:var(--shadow); transform:none; }
-.cat-card .m-icon{ border-radius:14px; background-color:rgba(17,17,17,.08); }
+.cat-card .m-icon{ background-color:#F0F0F0; }
 .team-card, .team-card:nth-child(n){ border:1px solid var(--line); border-top:1px solid var(--line); border-radius:12px; box-shadow:none; }
 .details-card, .settings-card, .location-info, .work-card{ border-radius:12px; box-shadow:none; }
 
@@ -1147,7 +1147,8 @@ header.scrolled{ box-shadow:0 4px 18px -10px rgba(0,0,0,.25); }
 .cta-band .btn-ghost{ border-color:rgba(255,255,255,.45); }
 .cart-badge{ background:#fff; color:#111; }
 .topbar{ background:#111; }
-.quick-icon, .why-icon, .loc-row > i, .cat-card .m-icon{ background:#F0F0F0 !important; color:#111 !important; }
+.quick-icon, .why-icon, .loc-row > i{ background:#F0F0F0 !important; color:#111 !important; }
+.cat-card .m-icon{ color:#111; }
 [data-theme="dark"] .quick-icon, [data-theme="dark"] .why-icon, [data-theme="dark"] .loc-row > i{ background:#232323 !important; color:#F2F2F2 !important; }
 .service-card i{ color:#BDBDBD; }
 .section-head .eyebrow{ color:#6B6B6B; letter-spacing:0; }
