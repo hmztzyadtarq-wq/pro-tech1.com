@@ -566,7 +566,10 @@ function watchSettings() {
 /* ---------- بيانات site_media (كل الأقسام من اشتراك واحد) ---------- */
 function watchMedia() {
   db.collection('site_media').onSnapshot((snap) => {
-    MEDIA = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const real = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // الأقسام اللي مفيهاش ماكينات حقيقية بنعرض فيها الصور الافتراضية عشان مفيش قسم يفضل فاضي
+    const have = new Set(real.map((m) => m.category));
+    MEDIA = real.concat((window.SEED_MACHINES || []).filter((m) => !have.has(m.category)));
     renderCurrentView();
   }, (err) => console.error('media error:', err.message));
 }
@@ -589,12 +592,13 @@ function applyBanner(key, heroEl, titleEl, descEl) {
 const catLabel = (cat) => cat === 'inks' ? 'الأحبار' : cat === 'متجر_مكن' ? 'ماكينات للبيع' : cat === 'team' ? 'الفريق' : (cat || 'عام');
 const skeletons = (n) => Array.from({ length: n }, () => '<div class="skeleton-card"><div class="sk-thumb"></div><div class="sk-line" style="width:70%"></div><div class="sk-line" style="width:45%"></div></div>').join('');
 
+const IMG_FALLBACK = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#f0f0f0"/><text x="200" y="158" font-family="sans-serif" font-size="22" fill="#999" text-anchor="middle">ProTech</text></svg>');
 function mediaThumb(item) {
   if (item.videoUrl && item.videoUrl.trim()) {
     return `<div style="position:relative"><video muted preload="metadata" src="${esc(item.videoUrl)}#t=0.5" ${item.imageUrl ? `poster="${esc(item.imageUrl)}"` : ''}></video>
       <span class="play-overlay"><i class="fa-solid fa-play"></i></span></div>`;
   }
-  return `<img src="${esc(item.imageUrl || 'https://via.placeholder.com/300x200?text=ProTech')}" alt="${esc(item.title)}" loading="lazy">`;
+  return `<img src="${esc(item.imageUrl || IMG_FALLBACK)}" alt="${esc(item.title)}" loading="lazy" onerror="this.onerror=null;this.src=IMG_FALLBACK">`;
 }
 
 function itemCard(item) {
@@ -606,7 +610,7 @@ function itemCard(item) {
       <button class="btn-add-cart" onclick="event.stopPropagation(); addToCartById('${item.id}')"><i class="fa-solid fa-cart-plus"></i> أضف للسلة</button>
       <button class="btn-buy-now" data-title="${esc(item.title || '')}" onclick="event.stopPropagation(); openQuoteModal(this.dataset.title)"><i class="fa-solid fa-tag"></i> اسأل عن السعر</button>
     </div>
-    <button class="btn-like ${liked ? 'liked' : ''}" onclick="event.stopPropagation(); toggleLike('${item.id}')" aria-label="إعجاب"><i class="fa-${liked ? 'solid' : 'regular'} fa-heart"></i> <span>${item.likes || 0}</span></button>
+    ${item.seed ? '' : `<button class="btn-like ${liked ? 'liked' : ''}" onclick="event.stopPropagation(); toggleLike('${item.id}')" aria-label="إعجاب"><i class="fa-${liked ? 'solid' : 'regular'} fa-heart"></i> <span>${item.likes || 0}</span></button>`}
   </div>`;
 }
 
@@ -651,7 +655,7 @@ function renderHome() {
 /* =========================================================
    المكن: نوع → ماركة → (مقاس/نوع) → الموديلات / قطع الغيار
    ========================================================= */
-const BRANDS = ['Bloprint', 'G2', 'STP', 'Aprint'];
+const BRANDS = ['Bloprint', 'STP', 'Aprint'];
 const MACH_TYPES = {
   outdoor: { label: 'أوت دور', imgKey: 'أوت دور', icon: 'fa-sun', prefix: '', subs: ['5.3', '3.2'], subTitle: (s) => `مقاس ${s}` },
   eco: { label: 'إيكو سولفينت', imgKey: 'إكو سولفينت', icon: 'fa-leaf', prefix: 'إيكو ', subs: ['5.3', '3.2'], subTitle: (s) => `مقاس ${s}` },
@@ -666,8 +670,21 @@ function machineBannerKey(type, brand, sub) {
   return 'banner_videos';
 }
 
-function catCard(label, href, imgKey, icon, small) {
-  const img = (SETTINGS.categoryImages || {})[imgKey];
+function seedImg(cat) {
+  const m = (window.SEED_MACHINES || []).find((x) => x.category === cat);
+  return m ? m.imageUrl : '';
+}
+// صورة بديلة لمربع القسم لو مفيش صورة متحطة من لوحة التحكم
+function catFallback(type, brand, sub) {
+  const T = MACH_TYPES[type];
+  if (!T) return '';
+  if (T.cat) return seedImg(T.cat);
+  if (brand && sub) return seedImg(`${T.prefix}${brand} ${sub}`);
+  if (brand) return seedImg(`${T.prefix}${brand} ${T.subs[0]}`);
+  return seedImg(`${T.prefix}Aprint ${T.subs[0]}`);
+}
+function catCard(label, href, imgKey, icon, small, fallback) {
+  const img = (SETTINGS.categoryImages || {})[imgKey] || fallback || '';
   const iconStyle = img ? `style="background-image:url('${esc(img)}')"` : '';
   return `<button class="cat-card" data-cat="${esc(imgKey)}" onclick="location.hash='${href}'">
     <div class="m-icon" ${iconStyle}>${img ? '' : `<i class="fa-solid ${icon}"></i>`}</div>
@@ -698,7 +715,7 @@ function renderMachines(args) {
   // المستوى 1: أنواع الماكينات
   if (!T) {
     cats.classList.remove('hidden');
-    cats.innerHTML = Object.entries(MACH_TYPES).map(([k, t]) => catCard(t.label, `#/machines/${k}`, t.imgKey, t.icon)).join('');
+    cats.innerHTML = Object.entries(MACH_TYPES).map(([k, t]) => catCard(t.label, `#/machines/${k}`, t.imgKey, t.icon, '', catFallback(k))).join('');
     return;
   }
   // لمينيشن / بلوتر: قايمة مباشرة
@@ -707,13 +724,13 @@ function renderMachines(args) {
   // المستوى 2: الماركة
   if (!brand) {
     cats.classList.remove('hidden');
-    cats.innerHTML = BRANDS.map((b) => catCard(b, `#/machines/${type}/${encodeURIComponent(b)}`, `shared_${b.toLowerCase()}`, 'fa-print')).join('');
+    cats.innerHTML = BRANDS.map((b) => catCard(b, `#/machines/${type}/${encodeURIComponent(b)}`, `shared_${b.toLowerCase()}`, 'fa-print', '', catFallback(type, b))).join('');
     return;
   }
   // المستوى 3: المقاس / نوع الماكينة
   if (!sub) {
     cats.classList.remove('hidden');
-    cats.innerHTML = T.subs.map((s) => catCard(T.subTitle(s), `#/machines/${type}/${encodeURIComponent(brand)}/${encodeURIComponent(s)}`, `shared_${brand.toLowerCase()}`, 'fa-print')).join('');
+    cats.innerHTML = T.subs.map((s) => catCard(T.subTitle(s), `#/machines/${type}/${encodeURIComponent(brand)}/${encodeURIComponent(s)}`, `shared_${brand.toLowerCase()}`, 'fa-print', '', catFallback(type, brand, s))).join('');
     return;
   }
   // المستوى 4: الموديلات أو قطع الغيار
@@ -930,6 +947,7 @@ function requireLogin(label) {
 }
 
 function toggleLike(id) {
+  if (id.indexOf('seed-') === 0) return;
   if (!requireLogin('تسجل إعجابك')) return;
   const uid = getCurrentUser().uid, item = byId(id), likeId = `${uid}_${id}`;
   const likeRef = db.collection('likes').doc(likeId), mediaRef = db.collection('site_media').doc(id);
